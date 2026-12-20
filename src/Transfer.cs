@@ -32,6 +32,16 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
     static UserException Stopped() => new(T("Stopped.", "Przerwano.", "Abgebrochen."));
 
+    // Cancel in the browser's transfer panel: asked before every file, between the files of one
+    // item and while the browser is waited for, as the FreeCAD add-on asks. What has gone stays.
+    sealed class CancelledInBrowser() : UserException(T("Cancelled in the browser. What was already sent stays in EasyPDM.",
+        "Przerwano w przeglądarce. To, co już wysłano, zostaje w EasyPDM.", "Im Browser abgebrochen. Was schon gesendet wurde, bleibt in EasyPDM."));
+
+    async Task StopIfCancelled()
+    {
+        if (await progress.Cancelled()) throw new CancelledInBrowser();
+    }
+
     // ---- upload
 
     public async Task<string> Upload(string? file = null)
@@ -62,7 +72,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             await progress.Start("upload", entries, edges);
             return await UploadTop(design, window, open);
         }
-        catch { await progress.FailCurrent(); throw; }
+        catch (Exception e) when (e is not CancelledInBrowser) { await progress.FailCurrent(); throw; }
         finally
         {
             await progress.Finish();
@@ -107,6 +117,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         if (item is not null) comment = await CommentIfReleased(item);
 
         var (bom, missing) = await UploadLinked(design, [design.Path]);
+        await StopIfCancelled();
         await progress.Mark(design.Path, "active");
         var exportStep = true;
         if (itemId is null)
@@ -167,6 +178,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var design = Design.Load(link.File);
         var (bom, notFound) = await UploadLinked(design, chain);
         missing.AddRange(notFound);
+        await StopIfCancelled();
         await progress.Mark(link.File, "active");
         var itemId = design.Property("ItemId") ?? KnownFiles.Item(link.File);
         var item = itemId is null ? null : await Item(itemId);
@@ -214,9 +226,11 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var to = $"/items/{itemId}/attachments";
         static Dictionary<string, string> Role(string role) => new() { ["role"] = role };
         await api.Upload(to, whole, baseName + ".mitcad", Role("cad"));
+        await StopIfCancelled();
 
         if (exportStep && Path.Combine(folder, baseName + ".step") is var step && await mitcad.Export(whole, step))
             await api.Upload(to, step, Path.GetFileName(step), Role("step"));
+        await StopIfCancelled();
         if (copy.FirstDrawing is { } drawing && Path.Combine(folder, baseName + ".pdf") is var pdf && await mitcad.ExportDrawing(whole, drawing, pdf))
             await api.Upload(to, pdf, Path.GetFileName(pdf), Role("pdf"));
         await Extras(folder, whole, baseName, itemId);
@@ -333,7 +347,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             return T($"Downloaded {Path.GetFileName(target)} to {folder}.", $"Pobrano {Path.GetFileName(target)} do {folder}.", $"{Path.GetFileName(target)} wurde nach {folder} heruntergeladen.")
                 + (kept.Count == 0 ? "" : " " + T("Your changed files were kept as: ", "Twoje zmienione pliki zachowano jako: ", "Ihre geänderten Dateien wurden behalten als: ") + string.Join(", ", kept) + ".");
         }
-        catch { await progress.FailCurrent(); throw; }
+        catch (Exception e) when (e is not CancelledInBrowser) { await progress.FailCurrent(); throw; }
         finally { await progress.Finish(); }
     }
 
@@ -355,6 +369,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var designs = ((await api.Get($"/items/{itemId}/attachments"))?.AsArray() ?? [])
             .Where(a => a?["role"]?.ToString() is null or "cad" && (a?["fileName"]?.ToString() ?? "").EndsWith(".mitcad", StringComparison.OrdinalIgnoreCase)).ToList();
         if (designs.Count == 0) { await progress.Mark(itemId, "skipped"); return null; }
+        await StopIfCancelled();
         await progress.Mark(itemId, "active");
         var revision = item["revisionNumber"]?.GetValue<int>();
         var current = designs.FirstOrDefault(a => a?["revisionNumber"]?.GetValue<int?>() == revision) ?? designs.Last();
@@ -432,6 +447,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         {
             var (code, data) = await api.GetRaw($"/create-tickets/{ticket}");
             if (code == HttpStatusCode.OK && data?["itemId"] is not null) return data;
+            await StopIfCancelled();
         }
         throw new UserException(T("Nobody chose the item in the browser within 10 minutes.", "Przez 10 minut nikt nie wybrał elementu w przeglądarce.", "Innerhalb von 10 Minuten hat niemand das Element im Browser gewählt."));
     }

@@ -27,4 +27,4 @@ static class Texts
 }
 
 // A failure the person is told about in these words, without a stack trace.
-sealed class UserException(string message) : Exception(message);
+class UserException(string message) : Exception(message);

@@ -142,5 +142,13 @@ sealed class Progress
     // The file that was going when the run broke off.
     public Task FailCurrent() => current is { } key ? Mark(key, "failed") : Task.CompletedTask;
 
+    // The Cancel button of the web app's transfer panel, for the run this program started.
+    public async Task<bool> Cancelled()
+    {
+        if (api is null) return false;
+        try { return (await api.GetRaw("/progress/cancelled")).Item2?["cancelled"]?.GetValue<int>() == 1; }
+        catch { return false; }   // the panel is information: a failed question stops nothing
+    }
+
     public Task Finish() => Send(HttpMethod.Post, "/progress/finish", new { });
 }
