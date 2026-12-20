@@ -236,7 +236,10 @@ sealed class MitCadSession : IAsyncDisposable
         double? mass = null;
         try
         {
-            await Tool("model_render", new JsonObject { ["document"] = handle, ["path"] = pngName, ["view"] = "iso", ["size"] = new JsonArray(800, 600), ["overwrite"] = true });
+            await Tool("model_render", new JsonObject { ["document"] = handle, ["path"] = pngName, ["view"] = "iso", ["size"] = new JsonArray(800, 600), ["overwrite"] = true,
+                // Without MitCad's light gradient: the item looks the same on a light and a dark theme,
+                // as the pictures from FreeCAD and SolidCraft do.
+                ["background"] = "transparent" });
             picture = true;
         }
         catch (MitCadRefusal r) { Log.Write($"no preview: {r.Message}"); }
