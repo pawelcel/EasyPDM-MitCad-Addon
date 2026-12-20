@@ -10,6 +10,8 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 Needs MitCad 0.94 or later and an EasyPDM server from 26.12.1 (Report a problem: 26.12.18). If the server has a list of allowed file types, add `.mitcad` to it. Tried on Linux; Windows is built but not tried yet.
 
+To start: unpack the zip for your system, start `easypdm-mitcad` and choose **Log in…** in its icon's menu. Step by step, with screenshots: [the wiki](https://github.com/pawelcel/EasyPDM-MitCad-Addon/wiki/Installation).
+
 ![MitCad with an assembly downloaded from EasyPDM, its components named after their EasyPDM files](https://raw.githubusercontent.com/wiki/pawelcel/EasyPDM-MitCad-Addon/images/mitcad-window.png)
 
 ### Added
