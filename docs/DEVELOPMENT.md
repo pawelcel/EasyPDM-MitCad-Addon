@@ -1,0 +1,57 @@
+# How it works
+
+One .NET 10 program (`src/`), a tray icon drawn with Avalonia. Two ways into MitCad, both its own:
+
+- **The open window**, through the local Model Context Protocol channel MitCad starts by itself
+  (`mitcad-cli mcp --connect`, 127.0.0.1, a token only this user can read): which design is active,
+  Save, and the item's number written into the design's properties (set `EasyPDM`: `ItemId`,
+  `Number`, `Name`, `Revision`, `File`).
+- **`mitcad-cli` on files**, without a window: `convert`, `export` (STEP, GLB), `export-drawing`, and a
+  windowless MCP session for the picture and the mass.
+
+`Design.cs` reads the `.mitcad` file itself (JSON) for the linked designs, and changes links and
+properties only in copies on their way to or from the server. The person's own file is changed by
+MitCad alone.
+
+| File | |
+|---|---|
+| `Transfer.cs` | Upload, Download, Report a problem |
+| `MitCad.cs` | finding MitCad, `mitcad-cli`, the MCP session |
+| `Design.cs` | the design file: links, quantities, properties |
+| `Tray.cs` | the icon, its menu, the questions |
+| `Config.cs`, `Session.cs`, `Api.cs`, `Browser.cs` | settings, sign-in, the server, the browser |
+
+Settings and the token: `~/.config/EasyPDM/mitcad.json` (`%APPDATA%\EasyPDM` on Windows). Log:
+`~/.local/state/EasyPDM/mitcad.log` (`%LOCALAPPDATA%\EasyPDM`).
+
+## MitCad traps
+
+- In a MitCad project the geometry of imported and linked bodies is in `.mitcad/brep`, not in the
+  file (format 3): the file alone does not open. It is sent as `convert --format v2` writes it.
+- Links are followed only inside a project folder, so a downloaded assembly's folder becomes one
+  (`project init --no-history`).
+- MCP refuses to insert or list linked files and to write GLB; `mitcad-cli` does both.
+- A linked assembly brings copies of its components into the file. Only the component with
+  `link.path` counts; what is below it belongs to the linked file.
+- `render` ray-traces (15 s); the MCP `model_render` takes 0.1 s.
+- A MitCad dialog waiting for an answer refuses commands, in words meant for an AI assistant
+  (`MitCadRefusal` says them anew).
+
+## Building
+
+```bash
+dotnet build src -c Release -warnaserror
+dotnet publish src -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true \
+  -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
+```
+
+`EASYPDM_MITCAD` points it at another MitCad. `--no-browser` prints addresses instead of opening them.
+
+## Tested
+
+2026-12-20, MitCad 0.94.0 on Linux, against a test server: a three-level assembly uploaded (BOM
+quantities, STEP, 3D view, picture, mass, drawing PDF), uploaded again, downloaded into an empty
+folder and read by MitCad without errors; a changed file kept on download; a new revision with a
+comment; a design saved under another name; upload and report from an open MitCad window; the tray
+icon, its menu and the sign-in window. **Not tried yet:** Windows, macOS, and the program on a real
+desktop.
