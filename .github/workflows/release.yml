@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Version matches the program
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          V="$(grep -oP '(?<=<Version>)[^<]+' src/EasyPDM.MitCad.csproj)"
+          if [ "$TAG" != "$V" ]; then
+            echo "::error::Tag says $TAG but src/EasyPDM.MitCad.csproj says $V. Update it, commit and tag again."
+            exit 1
+          fi
+      # One self-contained file per platform (no .NET to install). Avalonia's native libraries go
+      # inside it, or the zip would need them beside the program.
+      - name: Build
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p out
+          for rid in win-x64 linux-x64; do
+            dotnet publish src -c Release -r "$rid" --self-contained true -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "build/$rid"
+            cp README.md LICENSE "build/$rid/"
+            (cd "build/$rid" && zip -q -r "../../out/EasyPDM_MitCad_${rid}_v${VERSION}.zip" .)
+          done
+      - name: Release notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v header="## [$VERSION]" '$0 == header { found=1; next } found && /^## \[/ { exit } found { print }' CHANGELOG.md > notes.md
+          cat notes.md
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "EasyPDM for MitCad ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md out/*.zip

@@ -13,4 +13,7 @@ MitCad traps found so far: `docs/DEVELOPMENT.md`.
   `XDG_RUNTIME_DIR` and `DISPLAY` unset holds both; never delete that folder afterwards, the document
   portal mounted in it shows the user's real files.
 - Commit messages in English, explaining why. CHANGELOG entries on one line each. Versions are
-  `YY.M.D` from the first release.
+  `YY.M.D`, a second release the same day `YY.M.D.1`; a tag opens a draft release that the user
+  publishes (`docs/DEVELOPMENT.md`, Releasing).
+- On GitHub: [pawelcel/EasyPDM-MitCad-Addon](https://github.com/pawelcel/EasyPDM-MitCad-Addon), with
+  its wiki. Wiki screenshots: English, dark theme, the demo server.

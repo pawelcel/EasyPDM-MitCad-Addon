@@ -53,5 +53,11 @@ dotnet publish src -c Release -r linux-x64 --self-contained -p:PublishSingleFile
 quantities, STEP, 3D view, picture, mass, drawing PDF), uploaded again, downloaded into an empty
 folder and read by MitCad without errors; a changed file kept on download; a new revision with a
 comment; a design saved under another name; upload and report from an open MitCad window; the tray
-icon, its menu and the sign-in window. **Not tried yet:** Windows, macOS, and the program on a real
-desktop.
+icon, its menu and the sign-in window; uploads from a real KDE Plasma desktop. **Not tried yet:**
+Windows and macOS.
+
+## Releasing
+
+A `vYY.M.D` tag builds the Windows and Linux zips and opens a **draft** release with the tag's
+section of `CHANGELOG.md` as its notes; publishing it stays manual. The tag must match `<Version>`
+in `src/EasyPDM.MitCad.csproj`, or the workflow refuses.

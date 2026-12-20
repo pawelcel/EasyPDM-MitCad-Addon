@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>easypdm-mitcad</AssemblyName>
     <RootNamespace>EasyPDM.MitCad</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>26.12.20</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>

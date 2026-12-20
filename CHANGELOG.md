@@ -4,6 +4,14 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+## [26.12.20]
+
+**In short:** the first version: EasyPDM's Upload, Download and Report a problem for MitCad, from an icon in the system tray.
+
+Needs MitCad 0.94 or later and an EasyPDM server from 26.12.1 (Report a problem: 26.12.18). If the server has a list of allowed file types, add `.mitcad` to it. Tried on Linux; Windows is built but not tried yet.
+
+![MitCad with an assembly downloaded from EasyPDM, its components named after their EasyPDM files](https://raw.githubusercontent.com/wiki/pawelcel/EasyPDM-MitCad-Addon/images/mitcad-window.png)
+
 ### Added
 - **The first version.** An icon in the system tray with Upload, Download, Report a problem, Folder and Log in for the design open in MitCad, in English, Polish and German, and the same commands in a terminal. Linked designs go as items of their own with the BOM; a new revision of a released item asks for its comment; a changed file is never overwritten by a download.
 - **Components named as in EasyPDM.** In an uploaded or downloaded assembly MitCad's tree names each linked design after its EasyPDM file (`38(pin).C`, a second copy `38(pin).C (1)`), at every level, instead of the name it had on the computer it came from. A name given by hand stays.
