@@ -172,6 +172,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
     readonly Dictionary<string, string> _sent = new(StringComparer.Ordinal);      // file -> item, in this run
     readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);     // file -> its EasyPDM file name
+    readonly Dictionary<string, string> _copies = new(StringComparer.Ordinal);    // EasyPDM file name -> the copy sent, in this run
 
     async Task<string> UploadComponent(Design.Link link, HashSet<string> chain, List<string> missing)
     {
@@ -219,9 +220,11 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var names = original.Links().Where(l => _names.ContainsKey(l.File)).ToDictionary(l => Path.GetFileName(l.File), l => _names[l.File], StringComparer.Ordinal);
         var copy = Design.Load(whole);
         copy.RelinkByName(n => names.GetValueOrDefault(n));
+        copy.RenameCopies(p => _copies.GetValueOrDefault(Path.GetFileName(p)) is { } sent ? Design.Load(sent) : null);
         foreach (var (set, key, value) in Identity(item, itemId, baseName + ".mitcad")) copy.SetProperty(key, value, set);
         copy.Save();
         _names[file] = baseName + ".mitcad";
+        _copies[baseName + ".mitcad"] = whole;
 
         var to = $"/items/{itemId}/attachments";
         static Dictionary<string, string> Role(string role) => new() { ["role"] = role };
@@ -389,6 +392,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             var design = Design.Load(fresh);
             // A component may have a newer revision than the one the assembly was uploaded with.
             design.RelinkByName(n => byRecord.FirstOrDefault(kv => n.StartsWith(kv.Key, StringComparison.Ordinal)).Value);
+            design.RenameCopies(p => Path.Combine(folder, Path.GetFileName(p)) is var f && File.Exists(f) ? Design.Load(f) : null);
             foreach (var (set, key, value) in Identity(item, itemId, name)) design.SetProperty(key, value, set);
             design.Save();
             if (File.Exists(target) && KnownFiles.ChangedSince(target))

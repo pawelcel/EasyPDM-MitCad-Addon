@@ -81,31 +81,64 @@ sealed class Design
 
     // Points links at other files: `target` gets the linked file and answers its new name in this
     // design's own folder, or null to leave it.
-    public bool Relink(Func<string, string?> target)
+    public bool Relink(Func<string, string?> target) => Retarget(path => target(Resolve(path)));
+
+    // The new path of each link, and the components named after the file they came from renamed
+    // after the new one: MitCad names a placed design after its file ("pin", a second one
+    // "pin (1)") and keeps that name when the link changes, so the tree went on saying "pin" for
+    // 26(pin).A.mitcad. A name the person gave stays.
+    bool Retarget(Func<string, string?> target)
     {
-        var changed = false;
+        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var c in Components)
-            if (LinkPath(c) is { } path && target(Resolve(path)) is { } name && name != path)
+            if (LinkPath(c) is { } path && target(path) is { } name && name != path)
             {
                 c["link"]!["path"] = name;
-                changed = true;
+                renamed[Stem(path)] = Stem(name);
             }
-        return changed;
+        if (renamed.Count == 0) return false;
+        string? Renamed(string? name) =>
+            name is null ? null : renamed.OrderByDescending(r => r.Key.Length)
+                .Where(r => name == r.Key || name.StartsWith(r.Key + " (", StringComparison.Ordinal))
+                .Select(r => r.Value + name[r.Key.Length..]).FirstOrDefault();
+        foreach (var c in Components)
+        {
+            if (Renamed(c["name"]?.ToString()) is { } n) c["name"] = n;
+            // A linked assembly's copy of its own tree names the components as its file does,
+            // which is renamed the same way on its own way to or from the server.
+            foreach (var t in (c["link"]?["tree"]?["components"]?.AsArray() ?? []).OfType<JsonObject>())
+                if (Renamed(t["name"]?.ToString()) is { } m) t["name"] = m;
+        }
+        return true;
     }
+
+    // A linked assembly is placed with a copy of its own tree, whose components carry the names
+    // its file gives them. Those names follow the linked file as it now is (`linked` gets a link
+    // path and answers that design, or null), so a part two levels down is named as it is in
+    // EasyPDM too; MitCad's " (1)" for a second copy stays.
+    public void RenameCopies(Func<string, Design?> linked)
+    {
+        var byUid = Components.Where(c => c["uid"] is not null).ToDictionary(c => c["uid"]!.ToString());
+        foreach (var c in Components)
+        {
+            if (LinkPath(c) is not { } path || c["link"]?["tree"]?["components"] is not JsonArray tree || linked(path) is not { } d) continue;
+            var names = d.Components.Where(x => x["uid"] is not null).ToDictionary(x => x["uid"]!.ToString(), x => x["name"]?.ToString());
+            foreach (var t in tree.OfType<JsonObject>())
+            {
+                if (t["name"]?.ToString() is not { } was || names.GetValueOrDefault(t["source"]?.ToString() ?? "") is not { } now || now == was) continue;
+                t["name"] = now;
+                if (byUid.GetValueOrDefault(t["component"]?.ToString() ?? "") is { } copy && copy["name"]?.ToString() is { } n
+                    && (n == was || n.StartsWith(was + " (", StringComparison.Ordinal)))
+                    copy["name"] = now + n[was.Length..];
+            }
+        }
+    }
+
+    static string Stem(string path) => System.IO.Path.GetFileNameWithoutExtension(path.Replace('\\', '/').Split('/')[^1]);
 
     // The same by the linked file's name alone: a downloaded design names files of the computer it
     // was uploaded from.
-    public bool RelinkByName(Func<string, string?> target)
-    {
-        var changed = false;
-        foreach (var c in Components)
-            if (LinkPath(c) is { } path && target(path.Replace('\\', '/').Split('/')[^1]) is { } name && name != path)
-            {
-                c["link"]!["path"] = name;
-                changed = true;
-            }
-        return changed;
-    }
+    public bool RelinkByName(Func<string, string?> target) => Retarget(path => target(path.Replace('\\', '/').Split('/')[^1]));
 
     // ---- properties of the design itself (its root component)
 
