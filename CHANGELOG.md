@@ -4,6 +4,12 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+## [26.12.22]
+
+**In short:** assemblies that link files of the same name from different folders can be uploaded.
+
+Update: quit the program (Quit in its icon's menu), unpack the new zip over the old one and start it again. The EasyPDM server stays as it is.
+
 ### Fixed
 - **Two parts with the same file name.** Uploading an assembly that links files of one name from different folders (`a/pin.mitcad` and `b/pin.mitcad`) stopped with an error. Each is now its own item, and the assembly's links and tree lead to the right one.
 
