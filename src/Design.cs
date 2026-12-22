@@ -81,29 +81,50 @@ sealed class Design
 
     // Points links at other files: `target` gets the linked file and answers its new name in this
     // design's own folder, or null to leave it.
-    public bool Relink(Func<string, string?> target) => Retarget(path => target(Resolve(path)));
+    public bool Relink(Func<string, string?> target) => Retarget((_, path) => target(Resolve(path)));
+
+    // Which file each linked component is, by the component's own id. A copy of this design
+    // written elsewhere is relinked by these ids: two files in different folders may share a name,
+    // so the name in the copy's link does not say which of them is meant.
+    public Dictionary<string, string> LinkedFiles()
+    {
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var c in Components)
+            if (c["uid"]?.ToString() is { } uid && LinkPath(c) is { } path) files[uid] = Resolve(path);
+        return files;
+    }
+
+    public bool RelinkComponents(Func<string, string?> target) =>
+        Retarget((c, _) => c["uid"]?.ToString() is { } uid ? target(uid) : null);
 
     // The new path of each link, and the components named after the file they came from renamed
     // after the new one: MitCad names a placed design after its file ("pin", a second one
     // "pin (1)") and keeps that name when the link changes, so the tree went on saying "pin" for
     // 26(pin).A.mitcad. A name the person gave stays.
-    bool Retarget(Func<string, string?> target)
+    bool Retarget(Func<JsonObject, string, string?> target)
     {
         var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var own = new Dictionary<JsonObject, KeyValuePair<string, string>>(ReferenceEqualityComparer.Instance);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         foreach (var c in Components)
-            if (LinkPath(c) is { } path && target(path) is { } name && name != path)
+            if (LinkPath(c) is { } path && target(c, path) is { } name && name != path)
             {
                 c["link"]!["path"] = name;
+                own[c] = new(Stem(path), Stem(name));
+                if (renamed.TryGetValue(Stem(path), out var other) && other != Stem(name)) ambiguous.Add(Stem(path));
                 renamed[Stem(path)] = Stem(name);
             }
-        if (renamed.Count == 0) return false;
-        string? Renamed(string? name) =>
-            name is null ? null : renamed.OrderByDescending(r => r.Key.Length)
+        if (own.Count == 0) return false;
+        // Two different files of one name: only the linked component itself says which it is.
+        foreach (var stem in ambiguous) renamed.Remove(stem);
+        static string? Apply(string? name, IEnumerable<KeyValuePair<string, string>> names) =>
+            name is null ? null : names.OrderByDescending(r => r.Key.Length)
                 .Where(r => name == r.Key || name.StartsWith(r.Key + " (", StringComparison.Ordinal))
                 .Select(r => r.Value + name[r.Key.Length..]).FirstOrDefault();
+        string? Renamed(string? name) => Apply(name, renamed);
         foreach (var c in Components)
         {
-            if (Renamed(c["name"]?.ToString()) is { } n) c["name"] = n;
+            if ((own.TryGetValue(c, out var mine) ? Apply(c["name"]?.ToString(), [mine]) : Renamed(c["name"]?.ToString())) is { } n) c["name"] = n;
             // A linked assembly's copy of its own tree names the components as its file does,
             // which is renamed the same way on its own way to or from the server.
             foreach (var t in (c["link"]?["tree"]?["components"]?.AsArray() ?? []).OfType<JsonObject>())
@@ -138,7 +159,7 @@ sealed class Design
 
     // The same by the linked file's name alone: a downloaded design names files of the computer it
     // was uploaded from.
-    public bool RelinkByName(Func<string, string?> target) => Retarget(path => target(path.Replace('\\', '/').Split('/')[^1]));
+    public bool RelinkByName(Func<string, string?> target) => Retarget((_, path) => target(path.Replace('\\', '/').Split('/')[^1]));
 
     // ---- properties of the design itself (its root component)
 

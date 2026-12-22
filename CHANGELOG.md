@@ -4,6 +4,9 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Two parts with the same file name.** Uploading an assembly that links files of one name from different folders (`a/pin.mitcad` and `b/pin.mitcad`) stopped with an error. Each is now its own item, and the assembly's links and tree lead to the right one.
+
 ## [26.12.20]
 
 **In short:** the first version: EasyPDM's Upload, Download and Report a problem for MitCad, from an icon in the system tray.

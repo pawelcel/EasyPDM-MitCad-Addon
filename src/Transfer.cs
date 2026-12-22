@@ -216,10 +216,9 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         await mitcad.CopyWhole(file, whole);
 
         // Links are resolved against the original's folder, then written into the copy.
-        var original = Design.Load(file);
-        var names = original.Links().Where(l => _names.ContainsKey(l.File)).ToDictionary(l => Path.GetFileName(l.File), l => _names[l.File], StringComparer.Ordinal);
+        var linked = Design.Load(file).LinkedFiles();
         var copy = Design.Load(whole);
-        copy.RelinkByName(n => names.GetValueOrDefault(n));
+        copy.RelinkComponents(uid => linked.GetValueOrDefault(uid) is { } f ? _names.GetValueOrDefault(f) : null);
         copy.RenameCopies(p => _copies.GetValueOrDefault(Path.GetFileName(p)) is { } sent ? Design.Load(sent) : null);
         foreach (var (set, key, value) in Identity(item, itemId, baseName + ".mitcad")) copy.SetProperty(key, value, set);
         copy.Save();
