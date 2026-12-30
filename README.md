@@ -34,7 +34,7 @@ Step by step: [Installation](https://github.com/pawelcel/EasyPDM-MitCad-Addon/wi
 
 | | |
 |---|---|
-| **Upload** | Saves the open design and sends it: the file, a STEP, a picture, the 3D view, the mass and the first drawing as a PDF. A new design gets its number in the browser; later uploads go straight to its item. Linked designs go first, each as its own item, and the BOM is filled in from how many times each is placed |
+| **Upload** | Saves the open design and sends it: the file, a STEP, a picture, the 3D view, the mass, the material and the first drawing as a PDF. A new design gets its number in the browser; later uploads go straight to its item. Linked designs go first, each as its own item, and the BOM is filled in from how many times each is placed |
 | **Download** | Picks an item in the browser, saves it with its linked designs and opens it in MitCad, with the components named after their EasyPDM files. A file you have changed since is kept under another name, never overwritten |
 | **Report a problem** | Opens the design's item in the browser with EasyPDM's report form on it (EasyPDM 26.12.18) |
 | **Folder…** | Chooses once where downloads are saved |
@@ -43,7 +43,8 @@ A released item asks what changes and starts a new revision. A design saved unde
 whether it is a new version of the same item or an item of its own. The transfer panel's **Cancel**
 in the browser stops an upload or a download before its next file.
 
-The mass is sent when every body has a material in MitCad. EasyPDM's drawing title block is not
+The mass is sent when every body has a material in MitCad, the material when all bodies have the
+same one. Both follow the design on every upload until the item is released. EasyPDM's drawing title block is not
 there yet.
 
 In English, Polish and German. The same commands work in a terminal: `easypdm-mitcad help`.

@@ -228,12 +228,15 @@ sealed class MitCadSession : IAsyncDisposable
                 { ["cmd"] = "set_property", ["owner"] = "C0", ["set"] = v.Set, ["key"] = v.Key, ["value"] = v.Value, ["type"] = "text" })]),
         });
 
-    // Headless: the picture of the item, and the mass when every body has a material.
-    public async Task<(bool Picture, double? MassKg)> PictureAndMass(string fileName, string pngName)
+    // Headless: the picture of the item, the mass when every body has a material, and the material
+    // when the bodies that have one all have the same. A design of several materials has no single
+    // one to give the item; the log says so, as nothing else would explain the empty field.
+    public async Task<(bool Picture, double? MassKg, string? Material)> PictureAndProperties(string fileName, string pngName)
     {
         var handle = (await Tool("document_open", new JsonObject { ["path"] = fileName }))["document"]!.ToString();
         var picture = false;
         double? mass = null;
+        string? material = null;
         try
         {
             await Tool("model_render", new JsonObject { ["document"] = handle, ["path"] = pngName, ["view"] = "iso", ["size"] = new JsonArray(800, 600), ["overwrite"] = true,
@@ -245,13 +248,18 @@ sealed class MitCadSession : IAsyncDisposable
         catch (MitCadRefusal r) { Log.Write($"no preview: {r.Message}"); }
         try
         {
-            var total = (await Tool("model_query", new JsonObject { ["document"] = handle, ["query"] = new JsonObject { ["query"] = "properties" } }))["result"]?["total"];
+            var result = (await Tool("model_query", new JsonObject { ["document"] = handle, ["query"] = new JsonObject { ["query"] = "properties" } }))["result"];
+            var total = result?["total"];
             // A body without a material has no mass in MitCad; part of a mass would be a wrong one.
             if ((total?["no_material"]?.GetValue<int>() ?? 0) == 0 && total?["mass"]?.GetValue<double>() is > 0 and var kg) mass = kg;
+            var names = (result?["bodies"]?.AsArray() ?? []).Select(b => b?["material_name"]?.ToString().Trim() ?? "")
+                .Where(m => m.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            if (names.Count > 1) Log.Write($"material not taken from the design: its bodies have several ({string.Join(", ", names)})");
+            material = names is [var only] ? only : null;
         }
-        catch (MitCadRefusal r) { Log.Write($"mass not measured: {r.Message}"); }
+        catch (MitCadRefusal r) { Log.Write($"mass and material not read: {r.Message}"); }
         try { await Tool("document_close", new JsonObject { ["document"] = handle, ["discard"] = true }); } catch (MitCadRefusal) { }
-        return (picture, mass);
+        return (picture, mass, material);
     }
 
     public async ValueTask DisposeAsync()

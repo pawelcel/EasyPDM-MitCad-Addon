@@ -56,6 +56,10 @@ comment; a design saved under another name; upload and report from an open MitCa
 icon, its menu and the sign-in window; uploads from a real KDE Plasma desktop. **Not tried yet:**
 Windows and macOS.
 
+2026-12-30, MitCad 0.99.0 on Linux, without its window, against a test server: the material of a
+part on a new item, after a change of material, over one picked by hand, and on a released item
+without and with a new revision; the three-level assembly uploaded and downloaded again.
+
 ## Releasing
 
 A `vYY.M.D` tag builds the Windows and Linux zips and opens a **draft** release with the tag's

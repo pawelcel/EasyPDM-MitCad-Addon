@@ -235,25 +235,31 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         await StopIfCancelled();
         if (copy.FirstDrawing is { } drawing && Path.Combine(folder, baseName + ".pdf") is var pdf && await mitcad.ExportDrawing(whole, drawing, pdf))
             await api.Upload(to, pdf, Path.GetFileName(pdf), Role("pdf"));
-        await Extras(folder, whole, baseName, itemId);
+        await Extras(folder, whole, baseName, item, itemId);
         foreach (var (childId, quantity) in bom)
             await api.Send(HttpMethod.Post, $"/items/{itemId}/children", new { childId, quantity });
         return baseName;
     }
 
-    // Picture, mass and 3D view: an upload without one of them is still an upload.
-    async Task Extras(string folder, string whole, string baseName, string itemId)
+    // Picture, mass, material and 3D view: an upload without one of them is still an upload. The
+    // material is the design's on every upload, like the mass and as in the other add-ons; only an
+    // item in progress gets here, so a released one keeps the material it was released with. A
+    // design without a material leaves the field as it is; an assembly has none in EasyPDM.
+    async Task Extras(string folder, string whole, string baseName, JsonNode item, string itemId)
     {
         var to = $"/items/{itemId}/attachments";
         try
         {
             await using var headless = await MitCadSession.Headless(mitcad, folder);
             var png = baseName + ".png";
-            var (picture, mass) = await headless.PictureAndMass(Path.GetFileName(whole), png);
+            var (picture, mass, material) = await headless.PictureAndProperties(Path.GetFileName(whole), png);
             if (picture) await api.Upload(to, Path.Combine(folder, png), png, new Dictionary<string, string> { ["role"] = "image" });
-            if (mass is { } kg) await api.Send(HttpMethod.Patch, $"/items/{itemId}/properties", new Dictionary<string, string> { ["mass"] = MassText(kg) });
+            var values = new Dictionary<string, string>();
+            if (mass is { } kg) values["mass"] = MassText(kg);
+            if (material is not null && item["itemType"]?.ToString() == "part") values["material"] = material;
+            if (values.Count > 0) await api.Send(HttpMethod.Patch, $"/items/{itemId}/properties", values);
         }
-        catch (Exception e) when (e is MitCadRefusal or UserException or IOException) { Log.Write($"no preview or mass for {baseName}: {e.Message}"); }
+        catch (Exception e) when (e is MitCadRefusal or UserException or IOException) { Log.Write($"no preview, mass or material for {baseName}: {e.Message}"); }
 
         var glb = Path.Combine(folder, baseName + ".glb");
         if (_meshRefused || !await mitcad.Export(whole, glb)) return;
