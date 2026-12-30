@@ -4,6 +4,10 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Uploading an assembly again sends its changed components.** The program remembered the components it had sent for as long as it ran, so a second upload of the assembly left them out, even when they had changed. With a subassembly inside, the second upload stopped with an error. Every upload now looks at each of them again.
+- **Download takes the item's CAD file.** An ordinary attachment of the same revision, if it was a `.mitcad` file too, could be fetched instead of the item's own design. It is now taken only when the item has no CAD file. Of two CAD files of one revision, the newer one is fetched.
+
 ## [26.12.30]
 
 **In short:** a part's material now goes to EasyPDM together with its mass.

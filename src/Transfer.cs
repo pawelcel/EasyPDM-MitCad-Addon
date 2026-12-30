@@ -49,6 +49,12 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         api = Api.FromConfig();
         mitcad = MitCadProgram.Find();
         work = Folders.Work();
+        // The tray keeps one Transfer for as long as it runs: what an earlier upload sent says nothing
+        // about the files as they are now.
+        _sent.Clear();
+        _names.Clear();
+        _copies.Clear();
+        _meshRefused = false;
         MitCadSession? window = null;
         try
         {
@@ -170,9 +176,9 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         return (bom, missing);
     }
 
-    readonly Dictionary<string, string> _sent = new(StringComparer.Ordinal);      // file -> item, in this run
+    readonly Dictionary<string, string> _sent = new(StringComparer.Ordinal);      // file -> item, in this upload
     readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);     // file -> its EasyPDM file name
-    readonly Dictionary<string, string> _copies = new(StringComparer.Ordinal);    // EasyPDM file name -> the copy sent, in this run
+    readonly Dictionary<string, string> _copies = new(StringComparer.Ordinal);    // EasyPDM file name -> the copy sent, in this upload
 
     async Task<string> UploadComponent(Design.Link link, HashSet<string> chain, List<string> missing)
     {
@@ -374,13 +380,17 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
     {
         if (got.TryGetValue(itemId, out var already)) return already;
         var item = await Item(itemId) ?? throw new UserException(T("The item is not on the server.", "Elementu nie ma na serwerze.", "Das Element ist nicht auf dem Server."));
-        var designs = ((await api.Get($"/items/{itemId}/attachments"))?.AsArray() ?? [])
-            .Where(a => a?["role"]?.ToString() is null or "cad" && (a?["fileName"]?.ToString() ?? "").EndsWith(".mitcad", StringComparison.OrdinalIgnoreCase)).ToList();
+        var files = ((await api.Get($"/items/{itemId}/attachments"))?.AsArray() ?? [])
+            .Where(a => (a?["fileName"]?.ToString() ?? "").EndsWith(".mitcad", StringComparison.OrdinalIgnoreCase)).ToList();
+        // The item's CAD file; an ordinary attachment only when it has none (files from before roles).
+        var designs = files.Where(a => a?["role"]?.ToString() == "cad").ToList();
+        if (designs.Count == 0) designs = files.Where(a => a?["role"] is null).ToList();
         if (designs.Count == 0) { await progress.Mark(itemId, "skipped"); return null; }
         await StopIfCancelled();
         await progress.Mark(itemId, "active");
         var revision = item["revisionNumber"]?.GetValue<int>();
-        var current = designs.FirstOrDefault(a => a?["revisionNumber"]?.GetValue<int?>() == revision) ?? designs.Last();
+        // Oldest first, so the last one is the current file, as the server sees it.
+        var current = designs.LastOrDefault(a => a?["revisionNumber"]?.GetValue<int?>() == revision) ?? designs.Last();
         var name = Path.GetFileName(current!["fileName"]!.ToString().Replace('\\', '/'));
         var target = Path.Combine(folder, name);
         got[itemId] = target;
