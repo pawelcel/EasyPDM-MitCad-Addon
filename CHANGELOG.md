@@ -4,6 +4,12 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+## [26.12.30]
+
+**In short:** a part's material now goes to EasyPDM together with its mass.
+
+Update: quit the program (Quit in its icon's menu), unpack the new zip over the old one and start it again. The EasyPDM server stays as it is. Tried with MitCad 0.99.0 on Linux.
+
 ### Added
 - **The material of a part.** Until now only the mass was sent. The material now goes to the item's Material field on every upload while the item is in progress, replacing one picked by hand, as with the SolidWorks, FreeCAD and SolidCraft add-ons; a released item keeps its material until a new revision is started. A material EasyPDM does not know is added to its list. When the bodies of a part have several materials the field is left alone, and the log says so. MitCad gives new designs a default material (Preferences → Default material), and that one is sent too.
 
