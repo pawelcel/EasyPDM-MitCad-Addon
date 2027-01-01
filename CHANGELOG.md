@@ -4,6 +4,9 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, in the EasyPDM release after 27.1.1), the design of items created from then on is called `C0005.mitcad` in every revision, so assemblies need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
+
 ## [26.12.31]
 
 **In short:** uploading an assembly a second time sends its changed components again. Worth updating if you upload assemblies.

@@ -200,7 +200,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         if (Locked(item))
         {
             // A released component is used as it is, as the other integrations leave it.
-            _names[link.File] = BaseName(item) + ".mitcad";
+            _names[link.File] = CadName(item);
             await progress.Mark(link.File, "skipped");
         }
         else
@@ -217,8 +217,9 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
     async Task<string> Send(string file, JsonNode item, string itemId, bool exportStep, Dictionary<string, decimal> bom)
     {
         var baseName = BaseName(item);
+        var cadName = CadName(item);
         var folder = Directory.CreateDirectory(Path.Combine(work, Guid.NewGuid().ToString("N"))).FullName;
-        var whole = Path.Combine(folder, baseName + ".mitcad");
+        var whole = Path.Combine(folder, cadName);
         await mitcad.CopyWhole(file, whole);
 
         // Links are resolved against the original's folder, then written into the copy.
@@ -226,14 +227,14 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var copy = Design.Load(whole);
         copy.RelinkComponents(uid => linked.GetValueOrDefault(uid) is { } f ? _names.GetValueOrDefault(f) : null);
         copy.RenameCopies(p => _copies.GetValueOrDefault(Path.GetFileName(p)) is { } sent ? Design.Load(sent) : null);
-        foreach (var (set, key, value) in Identity(item, itemId, baseName + ".mitcad")) copy.SetProperty(key, value, set);
+        foreach (var (set, key, value) in Identity(item, itemId, cadName)) copy.SetProperty(key, value, set);
         copy.Save();
-        _names[file] = baseName + ".mitcad";
-        _copies[baseName + ".mitcad"] = whole;
+        _names[file] = cadName;
+        _copies[cadName] = whole;
 
         var to = $"/items/{itemId}/attachments";
         static Dictionary<string, string> Role(string role) => new() { ["role"] = role };
-        await api.Upload(to, whole, baseName + ".mitcad", Role("cad"));
+        await api.Upload(to, whole, cadName, Role("cad"));
         await StopIfCancelled();
 
         if (exportStep && Path.Combine(folder, baseName + ".step") is var step && await mitcad.Export(whole, step))
@@ -301,6 +302,10 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
     static string Record(JsonNode item) => item["recordName"]?.ToString() ?? $"{item["itemNumberLabel"]}({item["fileName"]})";
     static string BaseName(JsonNode item) => $"{Sanitize(Record(item))}.{item["revisionLabel"]?.ToString() ?? "A"}";
+    // The design's own file. Settings -> Numbering in EasyPDM can leave the revision out of it, so that
+    // the links to it survive a new revision; the STEP, the PDF and the rest always carry it. An
+    // EasyPDM before that setting does not send the field.
+    static string CadName(JsonNode item) => (item["revisionInFileName"]?.GetValue<bool>() ?? true ? BaseName(item) : Sanitize(Record(item))) + ".mitcad";
     static bool Locked(JsonNode item) => item["isLocked"]?.GetValue<bool>() ?? false;
 
     async Task<string?> CommentIfReleased(JsonNode item)
