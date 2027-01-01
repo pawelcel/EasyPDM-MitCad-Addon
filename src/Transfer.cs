@@ -146,7 +146,9 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             var name = design.Property("Name") is { } n && item is null && design.Property("File") == fileName ? n : Path.GetFileNameWithoutExtension(design.Path);
             // A drawing of one design is a drawing; of several, the file could as well be their assembly,
             // so the form offers both.
-            var picked = await ChooseInBrowser(name, itemType: onlyDrawing ? bom.Count == 1 ? "drawing" : "assembly,drawing" : bom.Count > 0 ? "assembly" : "part");
+            var picked = await ChooseInBrowser(name, itemType: onlyDrawing ? bom.Count == 1 ? "drawing" : "assembly,drawing" : bom.Count > 0 ? "assembly" : "part",
+                // The first design it draws: picked beforehand when the drawing is attached.
+                suggested: onlyDrawing ? (await Item(bom.Keys.First()))?["itemNumber"]?.GetValue<int>() : null);
             itemId = picked["itemId"]!.ToString();
             exportStep = picked["exportStep"]?.GetValue<bool?>() ?? true;
             item = await Item(itemId) ?? throw new UserException(T("The chosen item is gone.", "Wybranego elementu już nie ma.", "Das gewählte Element gibt es nicht mehr."));
@@ -583,14 +585,14 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
     // The form is offered to an EasyPDM tab this run already opened, otherwise a tab opens; then
     // wait until the person creates or picks the item there.
-    async Task<JsonNode> ChooseInBrowser(string name, string mode = "create", bool component = false, string? itemType = null)
+    async Task<JsonNode> ChooseInBrowser(string name, string mode = "create", bool component = false, string? itemType = null, int? suggested = null)
     {
         var ticket = Guid.NewGuid().ToString();
         var t = Uri.EscapeDataString(ticket);
         var taken = false;
         if (_tabOpened)
         {
-            await api.Send(HttpMethod.Put, "/cad-requests", new { runId = _runId, ticket, mode, name, component, itemType });
+            await api.Send(HttpMethod.Put, "/cad-requests", new { runId = _runId, ticket, mode, name, component, itemType, suggestedItemNumber = suggested });
             for (var i = 0; i < 15 && !taken; i++)
             {
                 await Task.Delay(400);
@@ -602,7 +604,8 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         if (!taken)
         {
             await OpenSignedIn(mode == "download" ? $"/?ticket={t}&mode=download&itemType=drawing&runId={_runId}"
-                : $"/?ticket={t}&name={Uri.EscapeDataString(name)}&runId={_runId}" + (component ? "&component=1" : "") + (itemType is null ? "" : $"&itemType={itemType}"));
+                : $"/?ticket={t}&name={Uri.EscapeDataString(name)}&runId={_runId}" + (component ? "&component=1" : "") + (itemType is null ? "" : $"&itemType={itemType}")
+                + (suggested is null ? "" : $"&suggestedItemNumber={suggested}"));
             _tabOpened = true;
             // A browser already running takes the tab without raising its window, and the window is
             // found by the page's title, there only once the app has loaded: hence a few tries.
