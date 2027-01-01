@@ -37,7 +37,7 @@ Step by step: [Installation](https://github.com/pawelcel/EasyPDM-MitCad-Addon/wi
 | **Upload** | Saves the open design and sends it: the file, a STEP, a picture, the 3D view, the mass, the material and the first drawing as a PDF. A new design gets its number in the browser; later uploads go straight to its item. Linked designs go first, each as its own item, and the BOM is filled in from how many times each is placed |
 | **Download** | Picks an item in the browser, saves it with its linked designs and opens it in MitCad, with the components named after their EasyPDM files. A file you have changed since is kept under another name, never overwritten |
 | **Report a problem** | Opens the design's item in the browser with EasyPDM's report form on it (EasyPDM 26.12.18) |
-| **Candidate** | While it is on, Upload leaves the item as it is and puts your design beside it; the project's lead picks the one that becomes valid (needs the EasyPDM release after 27.1.1) |
+| **Candidate** | While it is on, Upload leaves the item as it is and puts your design beside it; the project's lead picks the one that becomes valid (needs EasyPDM 27.1.2) |
 | **Folder…** | Chooses once where downloads are saved |
 
 A released item asks what changes and starts a new revision. A design saved under another name asks

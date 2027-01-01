@@ -2,11 +2,15 @@
 
 All notable changes to EasyPDM for MitCad are documented in this file.
 
-## [Unreleased]
+## [27.1.1]
+
+**In short:** send your own version of an item as a candidate, for the project's lead to pick from, and keep one file name through all revisions.
+
+Replace the program in the tray. Both functions need EasyPDM 27.1.2; with an older server the add-on works as before.
 
 ### Added
-- **Candidate.** With the new Candidate switch on in the tray icon's menu, Upload does not replace the item's file: your design, with its STEP, picture, 3D view, drawing PDF, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the open design is sent, so its linked designs have to be in EasyPDM already. Needs the EasyPDM release after 27.1.1.
-- **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, in the EasyPDM release after 27.1.1), the design of items created from then on is called `C0005.mitcad` in every revision, so assemblies need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
+- **Candidate.** With the new Candidate switch on in the tray icon's menu, Upload does not replace the item's file: your design, with its STEP, picture, 3D view, drawing PDF, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the open design is sent, so its linked designs have to be in EasyPDM already. Needs EasyPDM 27.1.2.
+- **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, from EasyPDM 27.1.2), the design of items created from then on is called `C0005.mitcad` in every revision, so assemblies need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
 
 ## [26.12.31]
 
