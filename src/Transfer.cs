@@ -88,6 +88,8 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             else Scan(design, entries, edges, []);
             progress = new Progress(api);
             await progress.Start("upload", entries, edges);
+            // A candidate replaces nothing, so it may come from an older file; the lead sees that it does.
+            if (!candidate) await RefuseOutdated(entries.Select(e => e.Item1));
             return candidate ? await SendCandidate(design, candidateComment) : await UploadTop(design, window, open);
         }
         catch (Exception e) when (e is not CancelledInBrowser) { await progress.FailCurrent(); throw; }
@@ -106,6 +108,38 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         catch (MitCadRefusal r) { throw new UserException("MitCad: " + r.Message); }
     }
     static Task Window(Func<Task> call) => Window(async () => { await call(); return true; });
+
+    // Somebody has uploaded a newer design since this computer last exchanged the file: sending it would
+    // put the older work over the newer. An assembly sends its components too, so all of them are asked
+    // about before anything goes. Only what the server recognises as an earlier version is refused; a
+    // file it does not know (copied here from another computer) goes as before.
+    async Task RefuseOutdated(IEnumerable<string> files)
+    {
+        var asked = new List<(string File, string ItemId, string Hash)>();
+        foreach (var file in files)
+            if ((Design.Load(file).Property("ItemId") ?? KnownFiles.Item(file)) is { } itemId && Guid.TryParse(itemId, out _))
+                asked.AddRange(KnownFiles.Versions(file, itemId).Select(hash => (file, itemId, hash)));
+        var old = new List<string>();
+        foreach (var part in asked.Chunk(1000))
+        {
+            var (status, reply) = await api.PostRaw("/items/cad-versions", new { components = part.Select(a => new { itemId = a.ItemId, fileHash = a.Hash }) });
+            if (status != HttpStatusCode.OK || reply is not JsonArray rows || rows.Count != part.Length) return;   // a server that cannot tell
+            foreach (var file in part.Zip(rows).GroupBy(x => x.First.File))
+            {
+                if (file.Any(x => x.Second?["local"]?.ToString() == "current")) continue;
+                if (file.FirstOrDefault(x => x.Second?["local"]?.ToString() == "older").Second is not { } row) continue;
+                var current = row["current"];
+                var when = DateTime.TryParse(current?["uploadedAt"]?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)
+                    ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : "?";
+                old.Add($"{Path.GetFileName(file.Key)} ({current?["uploadedBy"] ?? "?"}, {when}, {T("revision", "rewizja", "Revision")} {current?["revisionLabel"] ?? "?"})");
+            }
+        }
+        if (old.Count == 0) return;
+        var list = string.Join(", ", old);
+        throw new UserException(T($"Nothing was sent: EasyPDM has a newer version than this computer of {list}. Download it first; your changed file is kept beside it. With Candidate on, yours goes beside the newer one.",
+            $"Nic nie wysłano: w EasyPDM jest nowsza wersja niż na tym komputerze: {list}. Najpierw ją pobierz, Twój zmieniony plik zostanie obok. Z włączoną opcją Kandydat Twoja wersja trafi obok nowszej.",
+            $"Nichts gesendet: EasyPDM hat eine neuere Version als dieser Computer: {list}. Laden Sie sie zuerst herunter; Ihre geänderte Datei bleibt daneben erhalten. Mit eingeschaltetem Kandidat kommt Ihre Version neben die neuere."));
+    }
 
     void Scan(Design design, List<(string, string)> entries, List<(string, string)> edges, HashSet<string> seen)
     {
@@ -226,7 +260,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             baseHash = KnownFiles.Sent(design.Path),
         });
         // The next candidate from this file is made from what has just gone.
-        KnownFiles.Remember(design.Path, itemId!, _sentHash);
+        KnownFiles.Remember(design.Path, itemId!, _sentHash, candidate: true);
         await progress.Mark(design.Path, "done");
         return T($"Sent as a candidate for {baseName}.", $"Wysłano jako kandydata do {baseName}.", $"Als Kandidat für {baseName} gesendet.");
     }
@@ -463,6 +497,36 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
     public async Task<string> Report(string? file = null)
     {
+        var (itemId, item) = await OpenItem(file);
+        await OpenSignedIn($"/?item={Uri.EscapeDataString(itemId)}&report=1");
+        return T($"{Record(item)} is open in the browser with the report form.", $"{Record(item)} jest otwarty w przeglądarce z formularzem zgłoszenia.", $"{Record(item)} ist im Browser mit dem Meldeformular geöffnet.");
+    }
+
+    // ---- lock
+
+    // One command both ways, as in the FreeCAD and SolidWorks add-ons: it locks a free item for this
+    // person and releases their own lock. Somebody else's lock is left alone, also for an administrator,
+    // who can take it over in the browser.
+    public async Task<string> Lock(string? file = null)
+    {
+        var (itemId, item) = await OpenItem(file);
+        var name = Record(item);
+        if (item["status"]?.ToString() is "wydany" or "anulowana")
+            throw new UserException(T($"{name} is released or cancelled and cannot be locked.", $"{name} jest wydany albo anulowany i nie można go zablokować.", $"{name} ist freigegeben oder storniert und kann nicht gesperrt werden."));
+        var locked = item["ownerLocked"]?.GetValue<bool>() ?? false;
+        if (locked && item["ownerId"]?.ToString() != (await api.Get("/auth/me"))?["id"]?.ToString())
+        {
+            var who = item["ownerDisplayName"]?.ToString() ?? "?";
+            throw new UserException(T($"{name} is locked by {who}.", $"{name}: blokadę ma {who}.", $"{name} ist gesperrt von {who}."));
+        }
+        await api.Send(HttpMethod.Post, $"/items/{itemId}/{(locked ? "release" : "lock")}", new { });
+        return locked ? T($"Lock released: {name}.", $"Zwolniono blokadę: {name}.", $"Sperre aufgehoben: {name}.")
+            : T($"Locked for you: {name}.", $"Zablokowano dla Ciebie: {name}.", $"Für Sie gesperrt: {name}.");
+    }
+
+    // The item of `file`, or of the design open in MitCad's window.
+    async Task<(string Id, JsonNode Item)> OpenItem(string? file)
+    {
         api = Api.FromConfig();
         if (file is null)
         {
@@ -473,8 +537,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var itemId = file is null ? null : Design.Load(file).Property("ItemId") ?? KnownFiles.Item(file);
         if (itemId is null) throw new UserException(T("This design is not in EasyPDM yet. Upload it first.", "Tego projektu nie ma jeszcze w EasyPDM. Najpierw go wyślij.", "Diese Konstruktion ist noch nicht in EasyPDM. Laden Sie sie zuerst hoch."));
         var item = await Item(itemId) ?? throw new UserException(T($"This design's item is not on {api.Base[..^4]}: it was deleted, or uploaded to another server.", $"Elementu tego projektu nie ma na {api.Base[..^4]}: został usunięty albo wysłany na inny serwer.", $"Das Element dieser Konstruktion ist nicht auf {api.Base[..^4]}: Es wurde gelöscht oder auf einen anderen Server hochgeladen."));
-        await OpenSignedIn($"/?item={Uri.EscapeDataString(itemId)}&report=1");
-        return T($"{Record(item)} is open in the browser with the report form.", $"{Record(item)} jest otwarty w przeglądarce z formularzem zgłoszenia.", $"{Record(item)} ist im Browser mit dem Meldeformular geöffnet.");
+        return (itemId, item);
     }
 
     // ---- download
@@ -563,6 +626,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             {
                 var mine = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(name)} ({T("mine", "moja", "meine")} {DateTime.Now:yyyy-MM-dd HH.mm.ss}).mitcad");
                 File.Move(target, mine);
+                KnownFiles.Moved(target, mine);
                 kept.Add(Path.GetFileName(mine));
             }
             File.Move(fresh, target, overwrite: true);

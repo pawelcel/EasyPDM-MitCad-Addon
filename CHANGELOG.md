@@ -4,9 +4,18 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Lock.** Lock / release lock in the tray icon's menu locks the item of the design open in MitCad for you, and releases the lock when it is yours. Somebody else's lock is named and left alone. On the command line: `easypdm-mitcad lock [FILE]`.
+
 ### Changed
 
 - **The part a drawing shows is picked beforehand.** When a drawing is attached to an item, the item of the first model it shows is already chosen in the browser, and another one can be picked instead.
+
+### Fixed
+
+- **An older file no longer replaces a newer one.** Upload stops before anything is sent when somebody has uploaded a newer version of the design, or of a linked design it would send, since this computer last downloaded or uploaded it. The message names the file, who uploaded the newer one and when. Designs downloaded before this version are recognised after their next download or upload; a file brought from another computer may not be recognised.
+- **A design sent as a candidate is kept when its item is downloaded.** Download replaced the file without a copy, as if it were already in the item.
 
 ## [27.1.2]
 

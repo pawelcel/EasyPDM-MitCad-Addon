@@ -59,7 +59,9 @@ static class KnownFiles
 {
     // Sent: the SHA-256 of the design as EasyPDM has it, which differs from the file here (its links and
     // item number are written for each side). It tells EasyPDM what a candidate was made from.
-    sealed record Entry(string? ItemId, string? Hash, string? Sent = null);
+    // Base: the same of the item's own design, when what went last was a candidate: until somebody picks
+    // it, the item's design is still the one the candidate was made from.
+    sealed record Entry(string? ItemId, string? Hash, string? Sent = null, string? Base = null);
     static string FilePath => Path.Combine(Config.Dir, "mitcad-files.json");
 
     static Dictionary<string, Entry> Load()
@@ -72,10 +74,26 @@ static class KnownFiles
 
     public static string? Sent(string file) => Load().GetValueOrDefault(Path.GetFullPath(file))?.Sent;
 
-    public static void Remember(string file, string itemId, string? sent)
+    // Every version of the item's design this file is known to hold the work of.
+    public static IEnumerable<string> Versions(string file, string itemId) =>
+        Load().GetValueOrDefault(Path.GetFullPath(file)) is { } e && e.ItemId == itemId ? new[] { e.Sent, e.Base }.OfType<string>().Distinct() : [];
+
+    public static void Remember(string file, string itemId, string? sent, bool candidate = false)
     {
         var all = Load();
-        all[Path.GetFullPath(file)] = new Entry(itemId, Hash(file), sent);
+        var before = all.GetValueOrDefault(Path.GetFullPath(file));
+        var from = candidate && before?.ItemId == itemId ? before.Base ?? before.Sent : null;
+        // A candidate is not in the item yet: the file still counts as changed, so that a download keeps it beside.
+        all[Path.GetFullPath(file)] = new Entry(itemId, candidate ? before?.Hash : Hash(file), sent, from);
+        Store.Write(FilePath, JsonSerializer.Serialize(all, Store.Indented));
+    }
+
+    // A file kept under another name is still made from the version it was made from.
+    public static void Moved(string from, string to)
+    {
+        var all = Load();
+        if (!all.Remove(Path.GetFullPath(from), out var entry)) return;
+        all[Path.GetFullPath(to)] = entry;
         Store.Write(FilePath, JsonSerializer.Serialize(all, Store.Indented));
     }
 

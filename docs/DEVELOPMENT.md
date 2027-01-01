@@ -15,7 +15,7 @@ MitCad alone.
 
 | File | |
 |---|---|
-| `Transfer.cs` | Upload, Download, Report a problem |
+| `Transfer.cs` | Upload, Download, Lock, Report a problem |
 | `MitCad.cs` | finding MitCad, `mitcad-cli`, the MCP session |
 | `Design.cs` | the design file: links, quantities, properties |
 | `Tray.cs` | the icon, its menu, the questions |
@@ -48,6 +48,8 @@ dotnet publish src -c Release -r linux-x64 --self-contained -p:PublishSingleFile
 `EASYPDM_MITCAD` points it at another MitCad. `--no-browser` prints addresses instead of opening them.
 
 ## Drawings of their own
+
+Before anything is sent, `/api/items/cad-versions` is asked whether the design, or a linked design, was made from a version somebody has replaced since; if so, the upload is refused. `mitcad-files.json` keeps, by file, the SHA-256 of what EasyPDM has (`Sent`) and, after a candidate, of the version the candidate was made from (`Base`). A file without a record is let through.
 
 A design with a drawing, linked designs and no bodies of its own is a drawing (`OnlyDrawing`), when `/api/config` says `drawingItems` (EasyPDM 27.1.2). It is sent with the role `drawing`, to a drawing item or beside the model of a part or an assembly under "<record> drawing"; a drawing item is then linked to what it shows (`shown-items`), and a link whose revision was drawn from is marked checked. Several linked designs open the form with `itemType=assembly,drawing`, as the file could be either.
 

@@ -36,6 +36,7 @@ static class Program
                 "upload" => await transfer.Upload(file, args.Contains("--candidate"), Value("--comment")),
                 "download" => await transfer.Download(Value("--item"), open: !args.Contains("--no-open")),
                 "report" => await transfer.Report(file),
+                "lock" => await transfer.Lock(file),
                 "login" => await Session.Login(file ?? Config.Load().Server ?? "", code => Console.WriteLine($"code: {code}"), browser),
                 "logout" => await Session.Logout(),
                 "folder" => file is null ? Folders.Download() : Folders.Choose(file),
@@ -48,6 +49,7 @@ static class Program
                         --same-item | --new-item           a design saved under another name: which item it is
                     easypdm-mitcad download [--item ID] [--no-open]
                     easypdm-mitcad report [FILE]         report a problem on the design's item
+                    easypdm-mitcad lock [FILE]           lock the design's item for you, or release your lock
                     easypdm-mitcad login SERVER | logout | folder [DIR] | autostart [--off]
                         --no-browser                       print addresses instead of opening them
                     """,

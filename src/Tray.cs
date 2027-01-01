@@ -51,6 +51,8 @@ sealed class Tray : Application, IAsk
             async () => await _transfer.Upload(candidate: Config.Load().Candidate), signedIn);
         Add(T("Download", "Pobierz", "Herunterladen"), async () => await _transfer.Download(), signedIn);
         Add(T("Report a problem", "Zgłoś problem", "Problem melden"), async () => await _transfer.Report(), signedIn);
+        // Which item it is, and whose lock, is known only once MitCad and the server are asked: one entry for both ways.
+        Add(T("Lock / release lock", "Zablokuj / zwolnij", "Sperren / freigeben"), async () => await _transfer.Lock(), signedIn);
         // On: Upload leaves the item as it is and puts the design beside it, for the project's lead to pick.
         Add((c.Candidate ? "✓ " : "") + T("Candidate", "Kandydat", "Kandidat"), () => { Config.Change(x => x.Candidate = !x.Candidate); return Task.FromResult<string?>(null); });
         Add(T("Folder…", "Folder…", "Ordner…"), ChooseFolder);
