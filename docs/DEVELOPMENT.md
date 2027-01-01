@@ -47,6 +47,10 @@ dotnet publish src -c Release -r linux-x64 --self-contained -p:PublishSingleFile
 
 `EASYPDM_MITCAD` points it at another MitCad. `--no-browser` prints addresses instead of opening them.
 
+## Drawings of their own
+
+A design with a drawing, linked designs and no bodies of its own is a drawing (`OnlyDrawing`), when `/api/config` says `drawingItems` (EasyPDM 27.1.2). It is sent with the role `drawing`, to a drawing item or beside the model of a part or an assembly under "<record> drawing"; a drawing item is then linked to what it shows (`shown-items`), and a link whose revision was drawn from is marked checked. Several linked designs open the form with `itemType=assembly,drawing`, as the file could be either.
+
 ## Tested
 
 2026-12-20, MitCad 0.94.0 on Linux, against a test server: a three-level assembly uploaded (BOM
@@ -59,6 +63,10 @@ Windows and macOS.
 2026-12-30, MitCad 0.99.0 on Linux, without its window, against a test server: the material of a
 part on a new item, after a change of material, over one picked by hand, and on a released item
 without and with a new revision; the three-level assembly uploaded and downloaded again.
+
+2027-01-01, MitCad 0.99.0 on Linux, without its window, against a test server: a drawing of one design
+and of two as items of their own, one attached beside a part's model, each uploaded again; a drawing
+downloaded with its part and sent back; the "to be checked" mark after a new revision of the part.
 
 ## Releasing
 

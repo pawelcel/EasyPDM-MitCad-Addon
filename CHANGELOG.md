@@ -2,15 +2,16 @@
 
 All notable changes to EasyPDM for MitCad are documented in this file.
 
-## [27.1.1]
+## [27.1.2]
 
-**In short:** send your own version of an item as a candidate, for the project's lead to pick from, and keep one file name through all revisions.
+**In short:** send your own version of an item as a candidate, for the project's lead to pick from, keep one file name through all revisions, and upload drawings as items with a number of their own.
 
-Replace the program in the tray. Both functions need EasyPDM 27.1.2; with an older server the add-on works as before.
+Replace the program in the tray. All three functions need EasyPDM 27.1.2; with an older server the add-on works as before.
 
 ### Added
 - **Candidate.** With the new Candidate switch on in the tray icon's menu, Upload does not replace the item's file: your design, with its STEP, picture, 3D view, drawing PDF, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the open design is sent, so its linked designs have to be in EasyPDM already. Needs EasyPDM 27.1.2.
 - **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, from EasyPDM 27.1.2), the design of items created from then on is called `C0005.mitcad` in every revision, so assemblies need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
+- **Drawings with a number of their own.** A design with a drawing and no bodies of its own, only linked designs, can be an item of the kind Drawing. With one linked design the browser asks one thing on the first upload: is it a new drawing, or does it belong to an existing item? With several, the form offers Drawing beside Assembly. The design and its PDF go there, and a drawing item is linked to the parts and assemblies it shows. Later uploads ask nothing and go to the same place; once a linked part has a new revision and you upload the drawing again with it, its "To be checked" mark goes away. Download brings a drawing together with the designs it shows. Needs EasyPDM 27.1.2.
 
 ## [26.12.31]
 

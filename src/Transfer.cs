@@ -63,6 +63,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         _sent.Clear();
         _names.Clear();
         _copies.Clear();
+        _currentHere.Clear();
         _meshRefused = false;
         _candidate = null;
         MitCadSession? window = null;
@@ -137,13 +138,19 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         await StopIfCancelled();
         await progress.Mark(design.Path, "active");
         var exportStep = true;
+        var onlyDrawing = bom.Count > 0 && design.OnlyDrawing() && await KnowsDrawings();
+        // Sent before as the drawing of a part or an assembly: it goes there as one again.
+        var asDrawing = onlyDrawing && itemId is not null && await HasOwnDrawing(itemId);
         if (itemId is null)
         {
             var name = design.Property("Name") is { } n && item is null && design.Property("File") == fileName ? n : Path.GetFileNameWithoutExtension(design.Path);
-            var picked = await ChooseInBrowser(name, itemType: bom.Count > 0 ? "assembly" : "part");
+            // A drawing of one design is a drawing; of several, the file could as well be their assembly,
+            // so the form offers both.
+            var picked = await ChooseInBrowser(name, itemType: onlyDrawing ? bom.Count == 1 ? "drawing" : "assembly,drawing" : bom.Count > 0 ? "assembly" : "part");
             itemId = picked["itemId"]!.ToString();
             exportStep = picked["exportStep"]?.GetValue<bool?>() ?? true;
             item = await Item(itemId) ?? throw new UserException(T("The chosen item is gone.", "Wybranego elementu już nie ma.", "Das gewählte Element gibt es nicht mehr."));
+            asDrawing = onlyDrawing && bom.Count == 1;
             if (picked["existing"]?.GetValue<bool>() == true) comment = await CommentIfReleased(item);
         }
         if (comment is not null)
@@ -151,6 +158,9 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             await api.Send(HttpMethod.Patch, $"/items/{itemId}/status", new { status = "w_pracy", comment });
             item = await Item(itemId) ?? item;
         }
+
+        // A part has no components, so a file that shows others can only be its drawing.
+        asDrawing |= IsDrawing(item!) || onlyDrawing && item!["itemType"]?.ToString() == "part";
 
         // The open design learns which item it is through MitCad itself, so its window and its file
         // stay one. If MitCad cannot take it now, the upload still goes: the number is kept here too.
@@ -163,11 +173,11 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             }
             catch (MitCadRefusal r) { note = " " + T($"The item number was not written into the open design (MitCad: {r.Message}).", $"Numeru elementu nie zapisano w otwartym projekcie (MitCad: {r.Message}).", $"Die Elementnummer wurde nicht in die geöffnete Konstruktion geschrieben (MitCad: {r.Message})."); }
 
-        var baseName = await Send(design.Path, item!, itemId, exportStep, bom);
+        var baseName = asDrawing ? await SendDrawing(design.Path, item!, itemId, bom.Keys) : await Send(design.Path, item!, itemId, exportStep, bom);
         KnownFiles.Remember(design.Path, itemId, _sentHash);
         await progress.Mark(design.Path, "done");
         if (missing.Count > 0) note += " " + T("Linked designs not found, left out: ", "Nie znaleziono i pominięto podlinkowane projekty: ", "Nicht gefundene verknüpfte Konstruktionen, ausgelassen: ") + string.Join(", ", missing) + ".";
-        return T($"Uploaded as {baseName}.", $"Wysłano jako {baseName}.", $"Hochgeladen als {baseName}.") + await StaleBom(itemId, bom) + note;
+        return T($"Uploaded as {baseName}.", $"Wysłano jako {baseName}.", $"Hochgeladen als {baseName}.") + (asDrawing ? "" : await StaleBom(itemId, bom)) + note;
     }
 
     // A candidate: this person's version of the design, beside the item's valid one until the project's
@@ -266,23 +276,66 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         {
             // A released component is used as it is, as the other integrations leave it.
             _names[link.File] = CadName(item);
+            if (design.Property("Revision") == item["revisionLabel"]?.ToString()) _currentHere.Add(itemId!);
             await progress.Mark(link.File, "skipped");
         }
         else
         {
             await Send(link.File, item, itemId!, exportStep, bom);
             KnownFiles.Remember(link.File, itemId!, _sentHash);
+            _currentHere.Add(itemId!);
             await progress.Mark(link.File, "done");
         }
         return itemId!;
     }
 
-    // One design to its item: the file itself with its links pointing at the components' EasyPDM
-    // names, the STEP, the drawing's PDF, the picture, the 3D view, the mass and the BOM.
-    async Task<string> Send(string file, JsonNode item, string itemId, bool exportStep, Dictionary<string, decimal> bom)
+    // ---- a drawing of its own
+
+    // A design that only draws others is a drawing item, or the drawing of the part or assembly it was
+    // attached to; EasyPDM knows such items since 27.1.2.
+    async Task<bool> KnowsDrawings() => (await api.Get("/config"))?["drawingItems"]?.GetValue<bool>() == true;
+
+    static bool IsDrawing(JsonNode item) => item["itemType"]?.ToString() == "drawing";
+
+    // Beside a part or an assembly the drawing has a name of its own, so that it is not the model's.
+    const string DrawingSuffix = " drawing";
+    static string DrawingName(JsonNode item) => Sanitize(Record(item)) + (IsDrawing(item) ? "" : DrawingSuffix);
+    static string DrawingCadName(JsonNode item) => DrawingName(item)
+        + (item["revisionInFileName"]?.GetValue<bool>() ?? true ? "." + (item["revisionLabel"]?.ToString() ?? "A") : "") + ".mitcad";
+
+    async Task<List<JsonNode?>> Drawings(string itemId) => ((await api.Get($"/items/{itemId}/attachments"))?.AsArray() ?? [])
+        .Where(a => a?["role"]?.ToString() == "drawing" && (a["fileName"]?.ToString() ?? "").EndsWith(".mitcad", StringComparison.OrdinalIgnoreCase)).ToList();
+
+    async Task<bool> HasOwnDrawing(string itemId) => (await Drawings(itemId)).Count > 0;
+
+    async Task<string> SendDrawing(string file, JsonNode item, string itemId, IEnumerable<string> shown)
     {
-        var baseName = BaseName(item);
-        var cadName = CadName(item);
+        var baseName = $"{DrawingName(item)}.{item["revisionLabel"]?.ToString() ?? "A"}";
+        var (whole, copy) = await Prepare(file, item, itemId, DrawingCadName(item));
+        var to = $"/items/{itemId}/attachments";
+        await api.Upload(to, whole, Path.GetFileName(whole), new Dictionary<string, string> { ["role"] = "drawing" });
+        _sentHash = KnownFiles.Hash(whole);
+        var pdf = Path.Combine(Path.GetDirectoryName(whole)!, baseName + ".pdf");
+        if (await mitcad.ExportDrawing(whole, copy.FirstDrawing!, pdf))
+            await api.Upload(to, pdf, Path.GetFileName(pdf), new Dictionary<string, string> { ["role"] = "pdf" });
+        if (!IsDrawing(item)) return baseName;
+        // What it shows is only added to: a link made in the browser stays. What was drawn in its current
+        // revision is checked with it.
+        var known = ((await api.Get($"/items/{itemId}/drawing-links"))?.AsArray() ?? []).ToDictionary(r => r!["id"]!.ToString());
+        foreach (var id in shown.Distinct())
+            if (!known.TryGetValue(id, out var row)) await api.Send(HttpMethod.Post, $"/items/{itemId}/shown-items", new { itemId = id });
+            else if (row!["toCheck"]?.GetValue<bool>() == true && _currentHere.Contains(id))
+                await api.Send(HttpMethod.Post, $"/items/{itemId}/shown-items/{id}/checked", new { revision = row["shownRevision"]!.GetValue<int>() });
+        return baseName;
+    }
+
+    // Components whose file here is the item's current revision.
+    readonly HashSet<string> _currentHere = new(StringComparer.Ordinal);
+
+    // The copy of a design as it goes out: under its EasyPDM name, its links pointing at the components'
+    // EasyPDM names, with the item written into it.
+    async Task<(string Whole, Design Copy)> Prepare(string file, JsonNode item, string itemId, string cadName)
+    {
         var folder = Directory.CreateDirectory(Path.Combine(work, Guid.NewGuid().ToString("N"))).FullName;
         var whole = Path.Combine(folder, cadName);
         await mitcad.CopyWhole(file, whole);
@@ -296,7 +349,17 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         copy.Save();
         _names[file] = cadName;
         _copies[cadName] = whole;
+        return (whole, copy);
+    }
 
+    // One design to its item: the file itself with its links pointing at the components' EasyPDM
+    // names, the STEP, the drawing's PDF, the picture, the 3D view, the mass and the BOM.
+    async Task<string> Send(string file, JsonNode item, string itemId, bool exportStep, Dictionary<string, decimal> bom)
+    {
+        var baseName = BaseName(item);
+        var cadName = CadName(item);
+        var (whole, copy) = await Prepare(file, item, itemId, cadName);
+        var folder = Path.GetDirectoryName(whole)!;
         var to = _candidate is null ? $"/items/{itemId}/attachments" : $"/candidates/{_candidate.Id}/files";
         static Dictionary<string, string> Role(string role) => new() { ["role"] = role };
         await api.Upload(to, whole, cadName, Role("cad"));
@@ -430,6 +493,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             var kept = new List<string>();
             var target = await DownloadItem(itemId, folder, got, kept)
                 ?? throw new UserException(T("The item has no MitCad design.", "Element nie ma projektu MitCada.", "Das Element hat keine MitCad-Konstruktion."));
+            await DownloadItem(itemId, folder, got, kept, drawing: true);
             if (got.Count > 1) await mitcad.MakeProject(folder);
             if (open) mitcad.Open(target);
             return T($"Downloaded {Path.GetFileName(target)} to {folder}.", $"Pobrano {Path.GetFileName(target)} do {folder}.", $"{Path.GetFileName(target)} wurde nach {folder} heruntergeladen.")
@@ -446,19 +510,26 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         foreach (var id in await Children(itemId)) await ScanItems(id, entries, seen);
     }
 
-    async Task<List<string>> Children(string itemId) => ((await api.Get($"/items/{itemId}/children"))?.AsArray() ?? [])
+    // What the item's design links to: its BOM, or what a drawing shows.
+    async Task<List<string>> Children(string itemId) => ((await api.Get($"/items/{itemId}/{(await Item(itemId) is { } i && IsDrawing(i) ? "drawing-links" : "children")}"))?.AsArray() ?? [])
         .Select(c => (c?["item"] ?? c)?["id"]?.ToString()).OfType<string>().ToList();
 
     // The item's current design into `folder`, its components beside it, its links pointing at them.
-    async Task<string?> DownloadItem(string itemId, string folder, Dictionary<string, string> got, List<string> kept)
+    // `drawing`: the drawing sent for a part or an assembly as a file of its own, which shows the item.
+    async Task<string?> DownloadItem(string itemId, string folder, Dictionary<string, string> got, List<string> kept, bool drawing = false)
     {
-        if (got.TryGetValue(itemId, out var already)) return already;
+        var gotKey = drawing ? itemId + DrawingSuffix : itemId;
+        if (got.TryGetValue(gotKey, out var already)) return already;
         var item = await Item(itemId) ?? throw new UserException(T("The item is not on the server.", "Elementu nie ma na serwerze.", "Das Element ist nicht auf dem Server."));
+        if (drawing && IsDrawing(item)) return null;  // its own file, fetched already
         var files = ((await api.Get($"/items/{itemId}/attachments"))?.AsArray() ?? [])
             .Where(a => (a?["fileName"]?.ToString() ?? "").EndsWith(".mitcad", StringComparison.OrdinalIgnoreCase)).ToList();
         // The item's CAD file; an ordinary attachment only when it has none (files from before roles).
         var designs = files.Where(a => a?["role"]?.ToString() == "cad").ToList();
         if (designs.Count == 0) designs = files.Where(a => a?["role"] is null).ToList();
+        if (IsDrawing(item)) designs = await Drawings(itemId);
+        if (drawing) designs = (await Drawings(itemId)).Where(a => a!["revisionNumber"]?.GetValue<int?>() == item["revisionNumber"]?.GetValue<int>()).ToList();
+        if (drawing && designs.Count == 0) return null;
         if (designs.Count == 0) { await progress.Mark(itemId, "skipped"); return null; }
         await StopIfCancelled();
         await progress.Mark(itemId, "active");
@@ -467,7 +538,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         var current = designs.LastOrDefault(a => a?["revisionNumber"]?.GetValue<int?>() == revision) ?? designs.Last();
         var name = Path.GetFileName(current!["fileName"]!.ToString().Replace('\\', '/'));
         var target = Path.Combine(folder, name);
-        got[itemId] = target;
+        got[gotKey] = target;
 
         // Prepared beside the target and put in its place whole: nobody opens half a design.
         var fresh = target + ".download";
@@ -477,7 +548,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             await api.DownloadTo($"/attachments/{current["id"]}/file", fresh);
             sent = KnownFiles.Hash(fresh);
             var byRecord = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var childId in await Children(itemId))
+            foreach (var childId in drawing ? [itemId] : await Children(itemId))
                 if (await DownloadItem(childId, folder, got, kept) is { } file && await Item(childId) is { } child)
                     byRecord[Sanitize(Record(child)) + "."] = Path.GetFileName(file);
             var design = Design.Load(fresh);
@@ -530,7 +601,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         }
         if (!taken)
         {
-            await OpenSignedIn(mode == "download" ? $"/?ticket={t}&mode=download&runId={_runId}"
+            await OpenSignedIn(mode == "download" ? $"/?ticket={t}&mode=download&itemType=drawing&runId={_runId}"
                 : $"/?ticket={t}&name={Uri.EscapeDataString(name)}&runId={_runId}" + (component ? "&component=1" : "") + (itemType is null ? "" : $"&itemType={itemType}"));
             _tabOpened = true;
             // A browser already running takes the tab without raising its window, and the window is

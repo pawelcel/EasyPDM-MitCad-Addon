@@ -180,5 +180,19 @@ sealed class Design
         list.Add(new JsonObject { ["key"] = key, ["type"] = "text", ["value"] = value });
     }
 
+    // Nothing but a drawing of other designs: it has a drawing and every body comes from a linked file.
+    public bool OnlyDrawing()
+    {
+        if (FirstDrawing is null) return false;
+        var children = (_json["occurrences"]?.AsArray() ?? []).OfType<JsonObject>().ToLookup(o => o["parent"]?.ToString() ?? Root, o => o["component"]?.ToString() ?? "");
+        var linked = new HashSet<string>(StringComparer.Ordinal);
+        void Take(string uid) { if (linked.Add(uid)) foreach (var c in children[uid]) Take(c); }
+        foreach (var c in Components) if (LinkPath(c) is not null && c["uid"]?.ToString() is { } uid) Take(uid);
+        if (linked.Count == 0) return false;
+        var owner = (_json["features"]?.AsArray() ?? []).OfType<JsonObject>().Where(f => f["uid"] is not null)
+            .ToDictionary(f => f["uid"]!.ToString(), f => f["component"]?.ToString() ?? Root, StringComparer.Ordinal);
+        return (_json["bodies"]?.AsArray() ?? []).All(b => owner.GetValueOrDefault(b?["uid"]?.ToString().Split('.')[0] ?? "") is { } c && linked.Contains(c));
+    }
+
     public string? FirstDrawing => (_json["drawings"]?.AsArray() ?? []).Select(d => d?["uid"]?.ToString() ?? d?["id"]?.ToString()).FirstOrDefault(d => d is not null);
 }
