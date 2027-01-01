@@ -33,7 +33,7 @@ static class Program
         {
             Console.WriteLine(args[0] switch
             {
-                "upload" => await transfer.Upload(file),
+                "upload" => await transfer.Upload(file, args.Contains("--candidate"), Value("--comment")),
                 "download" => await transfer.Download(Value("--item"), open: !args.Contains("--no-open")),
                 "report" => await transfer.Report(file),
                 "login" => await Session.Login(file ?? Config.Load().Server ?? "", code => Console.WriteLine($"code: {code}"), browser),
@@ -44,6 +44,7 @@ static class Program
                     easypdm-mitcad                       the EasyPDM icon in the system tray
                     easypdm-mitcad upload [FILE]         the design open in MitCad (or FILE) to EasyPDM
                         --comment TEXT                     the new revision's comment, for a released item
+                        --candidate                        beside the item's valid design, for the project's lead to pick
                         --same-item | --new-item           a design saved under another name: which item it is
                     easypdm-mitcad download [--item ID] [--no-open]
                     easypdm-mitcad report [FILE]         report a problem on the design's item

@@ -47,9 +47,12 @@ sealed class Tray : Application, IAsk
         }
 
         if (_busy is not null) { _menu.Items.Add(new NativeMenuItem(_busy) { IsEnabled = false }); Line(); }
-        Add(T("Upload", "Wyślij", "Hochladen"), async () => await _transfer.Upload(), signedIn);
+        Add(c.Candidate ? T("Upload as a candidate", "Wyślij jako kandydata", "Als Kandidat hochladen") : T("Upload", "Wyślij", "Hochladen"),
+            async () => await _transfer.Upload(candidate: Config.Load().Candidate), signedIn);
         Add(T("Download", "Pobierz", "Herunterladen"), async () => await _transfer.Download(), signedIn);
         Add(T("Report a problem", "Zgłoś problem", "Problem melden"), async () => await _transfer.Report(), signedIn);
+        // On: Upload leaves the item as it is and puts the design beside it, for the project's lead to pick.
+        Add((c.Candidate ? "✓ " : "") + T("Candidate", "Kandydat", "Kandidat"), () => { Config.Change(x => x.Candidate = !x.Candidate); return Task.FromResult<string?>(null); });
         Add(T("Folder…", "Folder…", "Ordner…"), ChooseFolder);
         Line();
         if (signedIn) Add(T($"Log out ({c.DisplayName})", $"Wyloguj ({c.DisplayName})", $"Abmelden ({c.DisplayName})"), async () => await Session.Logout());

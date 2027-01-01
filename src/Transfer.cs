@@ -30,6 +30,15 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
     readonly string _runId = Guid.NewGuid().ToString("N");
     bool _tabOpened, _meshRefused;
 
+    // The candidate being sent, or null for an ordinary upload: its id, and what goes with its files.
+    sealed class Sending(string id)
+    {
+        public string Id => id;
+        public Dictionary<string, string> Values { get; } = new();
+    }
+    Sending? _candidate;
+    string? _sentHash;      // of the design that went out last
+
     static UserException Stopped() => new(T("Stopped.", "Przerwano.", "Abgebrochen."));
 
     // Cancel in the browser's transfer panel: asked before every file, between the files of one
@@ -44,7 +53,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
     // ---- upload
 
-    public async Task<string> Upload(string? file = null)
+    public async Task<string> Upload(string? file = null, bool candidate = false, string? candidateComment = null)
     {
         api = Api.FromConfig();
         mitcad = MitCadProgram.Find();
@@ -55,6 +64,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         _names.Clear();
         _copies.Clear();
         _meshRefused = false;
+        _candidate = null;
         MitCadSession? window = null;
         try
         {
@@ -73,10 +83,11 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
             var entries = new List<(string, string)>();
             var edges = new List<(string, string)>();
-            Scan(design, entries, edges, []);
+            if (candidate) entries.Add((design.Path, Path.GetFileNameWithoutExtension(design.Path)));
+            else Scan(design, entries, edges, []);
             progress = new Progress(api);
             await progress.Start("upload", entries, edges);
-            return await UploadTop(design, window, open);
+            return candidate ? await SendCandidate(design, candidateComment) : await UploadTop(design, window, open);
         }
         catch (Exception e) when (e is not CancelledInBrowser) { await progress.FailCurrent(); throw; }
         finally
@@ -153,11 +164,65 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             catch (MitCadRefusal r) { note = " " + T($"The item number was not written into the open design (MitCad: {r.Message}).", $"Numeru elementu nie zapisano w otwartym projekcie (MitCad: {r.Message}).", $"Die Elementnummer wurde nicht in die geöffnete Konstruktion geschrieben (MitCad: {r.Message})."); }
 
         var baseName = await Send(design.Path, item!, itemId, exportStep, bom);
-        KnownFiles.Remember(design.Path, itemId);
+        KnownFiles.Remember(design.Path, itemId, _sentHash);
         await progress.Mark(design.Path, "done");
         if (missing.Count > 0) note += " " + T("Linked designs not found, left out: ", "Nie znaleziono i pominięto podlinkowane projekty: ", "Nicht gefundene verknüpfte Konstruktionen, ausgelassen: ") + string.Join(", ", missing) + ".";
         return T($"Uploaded as {baseName}.", $"Wysłano jako {baseName}.", $"Hochgeladen als {baseName}.") + await StaleBom(itemId, bom) + note;
     }
+
+    // A candidate: this person's version of the design, beside the item's valid one until the project's
+    // lead picks it. Nothing on the item changes, so it goes also while somebody else holds the item or
+    // the item is released. Only the design itself goes: its components are items of their own, and
+    // each can have candidates of its own.
+    async Task<string> SendCandidate(Design design, string? comment)
+    {
+        var itemId = design.Property("ItemId") ?? KnownFiles.Item(design.Path);
+        var item = itemId is null ? null : await Item(itemId);
+        var fileName = Path.GetFileName(design.Path);
+        if (item is not null && design.Property("File") is { } uploadedAs && uploadedAs != fileName)
+            switch (await ask.SameItem(Record(item), uploadedAs, fileName))
+            {
+                case null: throw Stopped();
+                case false: item = null; break;
+            }
+        if (item is null) throw NotInEasyPdm(fileName);
+
+        var bom = new Dictionary<string, decimal>();
+        foreach (var link in design.Links())
+        {
+            var linked = !File.Exists(link.File) ? null : Design.Load(link.File).Property("ItemId") ?? KnownFiles.Item(link.File);
+            if (linked is null || await Item(linked) is not { } component) throw NotInEasyPdm(Path.GetFileName(link.File));
+            _names[link.File] = CadName(component);
+            bom[linked] = bom.GetValueOrDefault(linked) + link.Quantity;
+        }
+
+        await progress.Mark(design.Path, "active");
+        var (status, started) = await api.PostRaw($"/items/{itemId}/candidates", new { });
+        if (status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            throw new UserException(T("This EasyPDM server does not know candidates yet.", "Ten serwer EasyPDM nie zna jeszcze kandydatów.", "Dieser EasyPDM-Server kennt noch keine Kandidaten."));
+        // Anything else that is not a yes: asked again so that the server's own words reach the person.
+        started = status == HttpStatusCode.Created ? started : await api.Send(HttpMethod.Post, $"/items/{itemId}/candidates", new { });
+        _candidate = new Sending(started!["id"]!.ToString());
+        var baseName = await Send(design.Path, item, itemId!, exportStep: true, bom);
+        await StopIfCancelled();
+        await api.Send(HttpMethod.Post, $"/candidates/{_candidate.Id}/submit", new
+        {
+            bom = design.Links().Any() ? bom.Select(b => new { itemId = b.Key, quantity = b.Value }) : null,
+            mass = _candidate.Values.GetValueOrDefault("mass"),
+            material = _candidate.Values.GetValueOrDefault("material"),
+            comment,
+            baseHash = KnownFiles.Sent(design.Path),
+        });
+        // The next candidate from this file is made from what has just gone.
+        KnownFiles.Remember(design.Path, itemId!, _sentHash);
+        await progress.Mark(design.Path, "done");
+        return T($"Sent as a candidate for {baseName}.", $"Wysłano jako kandydata do {baseName}.", $"Als Kandidat für {baseName} gesendet.");
+    }
+
+    static UserException NotInEasyPdm(string file) => new(T(
+        $"{file} is not in EasyPDM yet. A candidate needs an item that is there: upload it without Candidate first.",
+        $"{file} nie ma jeszcze w EasyPDM. Kandydat potrzebuje istniejącego elementu: najpierw wyślij ten plik bez opcji Kandydat.",
+        $"{file} ist noch nicht in EasyPDM. Ein Kandidat braucht ein vorhandenes Element: Laden Sie die Datei zuerst ohne Kandidat hoch."));
 
     // The linked designs, each its own item; how many of each, by item id.
     async Task<(Dictionary<string, decimal> Bom, List<string> Missing)> UploadLinked(Design design, HashSet<string> chain)
@@ -206,7 +271,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         else
         {
             await Send(link.File, item, itemId!, exportStep, bom);
-            KnownFiles.Remember(link.File, itemId!);
+            KnownFiles.Remember(link.File, itemId!, _sentHash);
             await progress.Mark(link.File, "done");
         }
         return itemId!;
@@ -232,9 +297,10 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         _names[file] = cadName;
         _copies[cadName] = whole;
 
-        var to = $"/items/{itemId}/attachments";
+        var to = _candidate is null ? $"/items/{itemId}/attachments" : $"/candidates/{_candidate.Id}/files";
         static Dictionary<string, string> Role(string role) => new() { ["role"] = role };
         await api.Upload(to, whole, cadName, Role("cad"));
+        _sentHash = KnownFiles.Hash(whole);
         await StopIfCancelled();
 
         if (exportStep && Path.Combine(folder, baseName + ".step") is var step && await mitcad.Export(whole, step))
@@ -243,8 +309,10 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
         if (copy.FirstDrawing is { } drawing && Path.Combine(folder, baseName + ".pdf") is var pdf && await mitcad.ExportDrawing(whole, drawing, pdf))
             await api.Upload(to, pdf, Path.GetFileName(pdf), Role("pdf"));
         await Extras(folder, whole, baseName, item, itemId);
-        foreach (var (childId, quantity) in bom)
-            await api.Send(HttpMethod.Post, $"/items/{itemId}/children", new { childId, quantity });
+        // A candidate brings its BOM when it is submitted.
+        if (_candidate is null)
+            foreach (var (childId, quantity) in bom)
+                await api.Send(HttpMethod.Post, $"/items/{itemId}/children", new { childId, quantity });
         return baseName;
     }
 
@@ -254,7 +322,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
     // design without a material leaves the field as it is; an assembly has none in EasyPDM.
     async Task Extras(string folder, string whole, string baseName, JsonNode item, string itemId)
     {
-        var to = $"/items/{itemId}/attachments";
+        var to = _candidate is null ? $"/items/{itemId}/attachments" : $"/candidates/{_candidate.Id}/files";
         try
         {
             await using var headless = await MitCadSession.Headless(mitcad, folder);
@@ -264,7 +332,8 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             var values = new Dictionary<string, string>();
             if (mass is { } kg) values["mass"] = MassText(kg);
             if (material is not null && item["itemType"]?.ToString() == "part") values["material"] = material;
-            if (values.Count > 0) await api.Send(HttpMethod.Patch, $"/items/{itemId}/properties", values);
+            if (_candidate is not null) foreach (var (key, value) in values) _candidate.Values[key] = value;
+            else if (values.Count > 0) await api.Send(HttpMethod.Patch, $"/items/{itemId}/properties", values);
         }
         catch (Exception e) when (e is MitCadRefusal or UserException or IOException) { Log.Write($"no preview, mass or material for {baseName}: {e.Message}"); }
 
@@ -402,9 +471,11 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
 
         // Prepared beside the target and put in its place whole: nobody opens half a design.
         var fresh = target + ".download";
+        string sent;
         try
         {
             await api.DownloadTo($"/attachments/{current["id"]}/file", fresh);
+            sent = KnownFiles.Hash(fresh);
             var byRecord = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var childId in await Children(itemId))
                 if (await DownloadItem(childId, folder, got, kept) is { } file && await Item(childId) is { } child)
@@ -424,7 +495,7 @@ sealed class Transfer(IAsk ask, bool openBrowser = true)
             File.Move(fresh, target, overwrite: true);
         }
         finally { File.Delete(fresh); }
-        KnownFiles.Remember(target, itemId);
+        KnownFiles.Remember(target, itemId, sent);
         await progress.Mark(itemId, "done");
         return target;
     }

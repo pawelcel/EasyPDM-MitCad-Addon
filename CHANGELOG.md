@@ -5,6 +5,7 @@ All notable changes to EasyPDM for MitCad are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Candidate.** With the new Candidate switch on in the tray icon's menu, Upload does not replace the item's file: your design, with its STEP, picture, 3D view, drawing PDF, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the open design is sent, so its linked designs have to be in EasyPDM already. Needs the EasyPDM release after 27.1.1.
 - **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, in the EasyPDM release after 27.1.1), the design of items created from then on is called `C0005.mitcad` in every revision, so assemblies need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
 
 ## [26.12.31]

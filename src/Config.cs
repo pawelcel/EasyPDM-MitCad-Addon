@@ -14,6 +14,8 @@ sealed class Config
     public string? DisplayName { get; set; }
     // Where Download saves designs; null means Documents/EasyPDM/MitCad.
     public string? Folder { get; set; }
+    // Upload sends a candidate beside the item's valid design instead of replacing it (the menu's switch).
+    public bool Candidate { get; set; }
     // The MitCad program, when it was found running or chosen by hand (an AppImage can be anywhere).
     public string? MitCad { get; set; }
 
@@ -55,7 +57,9 @@ static class Store
 // has been worked on since from one that may be replaced.
 static class KnownFiles
 {
-    sealed record Entry(string? ItemId, string? Hash);
+    // Sent: the SHA-256 of the design as EasyPDM has it, which differs from the file here (its links and
+    // item number are written for each side). It tells EasyPDM what a candidate was made from.
+    sealed record Entry(string? ItemId, string? Hash, string? Sent = null);
     static string FilePath => Path.Combine(Config.Dir, "mitcad-files.json");
 
     static Dictionary<string, Entry> Load()
@@ -66,17 +70,19 @@ static class KnownFiles
 
     public static string? Item(string file) => Load().GetValueOrDefault(Path.GetFullPath(file))?.ItemId;
 
-    public static void Remember(string file, string itemId)
+    public static string? Sent(string file) => Load().GetValueOrDefault(Path.GetFullPath(file))?.Sent;
+
+    public static void Remember(string file, string itemId, string? sent)
     {
         var all = Load();
-        all[Path.GetFullPath(file)] = new Entry(itemId, Hash(file));
+        all[Path.GetFullPath(file)] = new Entry(itemId, Hash(file), sent);
         Store.Write(FilePath, JsonSerializer.Serialize(all, Store.Indented));
     }
 
     public static bool ChangedSince(string file) =>
         Load().GetValueOrDefault(Path.GetFullPath(file))?.Hash is not { } known || known != Hash(file);
 
-    static string Hash(string file)
+    public static string Hash(string file)
     {
         using var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         return Convert.ToHexString(SHA256.HashData(f));
