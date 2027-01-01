@@ -2,7 +2,11 @@
 
 All notable changes to EasyPDM for MitCad are documented in this file.
 
-## [Unreleased]
+## [27.1.3]
+
+**In short:** an older design no longer replaces a newer one in EasyPDM, and the tray icon's menu can lock the open design's item.
+
+Replace the program in the tray. The server needs no update.
 
 ### Added
 
